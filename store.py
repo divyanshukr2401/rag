@@ -1,3 +1,4 @@
+from collections import Counter
 from typing import Literal
 
 import chromadb
@@ -68,6 +69,15 @@ def add_chunks(chunks: list[dict], embeddings: list[list[float]]) -> None:
 def get_ids(file_name: str) -> list[str]:
     result = collection.get(where={"source": file_name}, include=[])
     return list(result["ids"])
+
+
+def get_sources() -> dict[str, int]:
+    """Return {document_name: chunk_count} for everything currently indexed."""
+    result = collection.get(include=["metadatas"])
+    metadatas = result["metadatas"] or []
+    return dict(
+        Counter(str(meta["source"]) for meta in metadatas if isinstance(meta, dict))
+    )
 
 
 def delete_ids(ids: list[str]) -> None:

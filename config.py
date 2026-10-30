@@ -8,7 +8,7 @@ EMBED_MODEL = "gemma3:4b"
 EMBED_FALLBACK = "embeddinggemma"
 
 CHUNK_SIZE = 800
-CHUNK_OVERLAP = 0
+CHUNK_OVERLAP = 80
 
 DB_PATH = BASE_DIR / "chroma_db"
 DATA_DIR = BASE_DIR / "data"

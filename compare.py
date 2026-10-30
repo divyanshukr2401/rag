@@ -12,7 +12,23 @@ PHASES = ["load_s", "chunk_s", "embed_store_s", "total_s"]
 COLORS = {"full": "#d95f02", "incremental": "#1b9e77"}
 
 
-def run() -> None:
+def _filter_rows(rows: list[dict], file_filter: str | None) -> list[dict] | None:
+    """Keep rows for the single document matching file_filter (case-insensitive
+    substring). Returns None to signal an abort (no or ambiguous match)."""
+    if not file_filter:
+        return rows
+    files = sorted({row["file"] for row in rows})
+    matches = [name for name in files if file_filter.lower() in name.lower()]
+    if not matches:
+        print(f"No file matching '{file_filter}'. Available: {', '.join(files)}")
+        return None
+    if len(matches) > 1:
+        print(f"'{file_filter}' matches several files: {', '.join(matches)}")
+        return None
+    return [row for row in rows if row["file"] == matches[0]]
+
+
+def run(file_filter: str | None = None) -> None:
     if not TIMINGS_CSV.exists():
         print(f"No {TIMINGS_CSV.name} found. Run some ingest commands first.")
         return
@@ -21,10 +37,16 @@ def run() -> None:
     if not rows:
         print(f"{TIMINGS_CSV.name} has no data rows.")
         return
+    filtered = _filter_rows(rows, file_filter)
+    if filtered is None:
+        return
+    rows = filtered
+    doc_suffix = f" - {rows[0]['file']}" if file_filter else ""
 
     by_mode: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
-        by_mode[row["mode"]].append(row)
+        strategy = row.get("strategy", "paragraph")
+        by_mode[f"{strategy} ({row['mode']})"].append(row)
     modes = sorted(by_mode)
 
     fig, (ax_phases, ax_runs) = plt.subplots(1, 2, figsize=(13, 5.5))
@@ -39,7 +61,7 @@ def run() -> None:
             values,
             width=width,
             label=f"{mode} (n={len(runs)})",
-            color=COLORS.get(mode),
+            color=COLORS.get(mode.split(" (")[-1].rstrip(")")),
         )
         ax_phases.bar_label(bars, fmt="%.3f", padding=2, fontsize=8)
     ax_phases.set_xticks([x + width * (len(modes) - 1) / 2 for x in range(len(PHASES))])
@@ -50,6 +72,7 @@ def run() -> None:
 
     for i, row in enumerate(rows):
         total = float(row["total_s"])
+        strategy = row.get("strategy", "paragraph")
         color = COLORS.get(row["mode"], "#7570b3")
         bar = ax_runs.bar(i, total, color=color)
         ax_runs.bar_label(bar, fmt="%.2f", padding=2, fontsize=8)
@@ -63,12 +86,18 @@ def run() -> None:
         )
     ax_runs.set_xticks(range(len(rows)))
     ax_runs.set_xticklabels(
-        [row["label"] for row in rows], rotation=45, ha="right", fontsize=8
+        [
+            f"{row.get('strategy', 'paragraph')}:{row['label']}"
+            for row in rows
+        ],
+        rotation=45,
+        ha="right",
+        fontsize=8,
     )
     ax_runs.set_ylabel("total seconds")
     ax_runs.set_title("Total ingestion time per run (+embedded / -deleted)")
 
-    fig.suptitle("RAG ingestion benchmark: incremental vs full")
+    fig.suptitle(f"RAG ingestion benchmark: incremental vs full{doc_suffix}")
     fig.tight_layout()
     fig.savefig(TIMINGS_PNG, dpi=150)
     summary = ", ".join(f"{mode} x{len(by_mode[mode])}" for mode in modes)
