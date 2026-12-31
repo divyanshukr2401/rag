@@ -8,6 +8,7 @@ from config import CHUNK_OVERLAP, CHUNK_SIZE
 
 ChunkStrategy = Literal["paragraph", "recursive", "semantic", "fixed"]
 Embedder = Callable[[list[str]], list[list[float]]]
+PageRange = tuple[int, int, int]
 
 STRATEGIES: tuple[ChunkStrategy, ...] = (
     "paragraph",
@@ -15,7 +16,7 @@ STRATEGIES: tuple[ChunkStrategy, ...] = (
     "semantic",
     "fixed",
 )
-SEMANTIC_THRESHOLD = 0.72
+SEMANTIC_THRESHOLD = 0.55
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -139,6 +140,21 @@ def _pieces_for(
     return _semantic_split(text, max_chars, overlap, embedder)
 
 
+def _page_for_piece(
+    record: dict, text: str, piece: str, search_from: int
+) -> tuple[str | int, int]:
+    start = text.find(piece, search_from)
+    if start < 0:
+        start = search_from
+    end = start + len(piece)
+    ranges: list[PageRange] = record.get("_page_ranges", [])
+    pages = [page for range_start, range_end, page in ranges if start < range_end and end > range_start]
+    if not pages:
+        pages = [record.get("page", 1)]
+    page_label: str | int = pages[0] if len(pages) == 1 else f"{pages[0]}-{pages[-1]}"
+    return page_label, start + len(piece)
+
+
 def chunk_records(
     records: list[dict],
     strategy: ChunkStrategy = "paragraph",
@@ -155,6 +171,7 @@ def chunk_records(
     chunks: list[dict] = []
     seen: Counter = Counter()
     for record in records:
+        search_from = 0
         for paragraph in record["text"].split("\n\n"):
             paragraph = paragraph.strip()
             if not paragraph:
@@ -162,6 +179,9 @@ def chunk_records(
             pieces = _pieces_for(paragraph, strategy, max_chars, overlap, embedder)
             for piece in pieces:
                 piece = piece.strip()
+                page, search_from = _page_for_piece(
+                    record, record["text"], piece, search_from
+                )
                 occurrence = seen[(record["source"], piece)]
                 seen[(record["source"], piece)] += 1
                 chunk_id = hashlib.blake2b(
@@ -175,7 +195,7 @@ def chunk_records(
                         "text": piece,
                         "meta": {
                             "source": record["source"],
-                            "page": record["page"],
+                            "page": page,
                             "chunking": strategy,
                             "chunk_size": max_chars,
                             "chunk_overlap": overlap,

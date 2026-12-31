@@ -43,6 +43,18 @@ class ChunkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             chunk_records(RECORDS, strategy="fixed", max_chars=10, overlap=10)
 
+    def test_stitched_record_keeps_pages_for_cross_page_chunks(self):
+        records = [
+            {
+                "source": "multi-page.pdf",
+                "text": "a" * 10 + " " + "b" * 10,
+                "_page_ranges": [(0, 10, 1), (11, 21, 2)],
+            }
+        ]
+        chunks = chunk_records(records, strategy="fixed", max_chars=15, overlap=1)
+
+        self.assertEqual([chunk["meta"]["page"] for chunk in chunks], ["1-2", 2])
+
 
 if __name__ == "__main__":
     unittest.main()

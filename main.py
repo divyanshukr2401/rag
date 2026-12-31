@@ -375,8 +375,12 @@ def cmd_clean(args: argparse.Namespace) -> int:
 
 
 def cmd_ask(args: argparse.Namespace) -> int:
-    answer, sources = ask(args.query)
+    answer, sources, chunks = ask(args.query)
     print(answer)
+    if chunks:
+        print("\ntop matching chunks:")
+        for index, chunk in enumerate(chunks, start=1):
+            print(f"\n[{index}] {chunk}")
     if sources:
         print(f"\nsources: {'; '.join(sources)}")
     return 0

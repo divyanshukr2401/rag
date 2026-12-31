@@ -10,17 +10,17 @@ SYSTEM_PROMPT = (
 )
 
 
-def ask(query: str, top_k: int = TOP_K) -> tuple[str, list[str]]:
+def ask(query: str, top_k: int = TOP_K) -> tuple[str, list[str], list[str]]:
     """Retrieve top-k passages for the query and answer them with the LLM."""
     if collection.count() == 0:
-        return "The knowledge base is empty. Run 'python main.py ingest' first.", []
+        return "The knowledge base is empty. Run 'python main.py ingest' first.", [], []
     query_embedding = embed([query], kind="query")
     n_results = min(top_k, collection.count())
     result = collection.query(query_embeddings=query_embedding, n_results=n_results)
     documents = result["documents"][0]
     metadatas = result["metadatas"][0]
     if not documents:
-        return "No relevant passages were found for that question.", []
+        return "No relevant passages were found for that question.", [], []
     context = "\n\n".join(
         f"[{meta['source']}, page {meta['page']}]\n{document}"
         for document, meta in zip(documents, metadatas)
@@ -39,7 +39,11 @@ def ask(query: str, top_k: int = TOP_K) -> tuple[str, list[str]]:
     )
     answer = response["message"]["content"].strip()
     sources = sorted({f"{meta['source']}, page {meta['page']}" for meta in metadatas})
-    return answer, sources
+    chunks = [
+        f"[{meta['source']}, page {meta['page']}]\n{document}"
+        for document, meta in zip(documents, metadatas)
+    ]
+    return answer, sources, chunks
 
 
 def chat() -> None:
@@ -54,8 +58,12 @@ def chat() -> None:
             continue
         if query.lower() in {"exit", "quit"}:
             break
-        answer, sources = ask(query)
+        answer, sources, chunks = ask(query)
         print(f"\n{answer}")
+        if chunks:
+            print("\ntop matching chunks:")
+            for index, chunk in enumerate(chunks, start=1):
+                print(f"\n[{index}] {chunk}")
         if sources:
             print(f"\nsources: {'; '.join(sources)}")
     print("bye.")
